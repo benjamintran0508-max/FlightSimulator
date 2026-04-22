@@ -1,0 +1,902 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Plane Simulator</title>
+<style>
+  * { margin:0; padding:0; box-sizing:border-box; }
+  body { background:#000; overflow:hidden; font-family:'Courier New',monospace; }
+  canvas { display:block; width:100vw; height:100vh; }
+  #ui {
+    position:absolute; top:16px; left:50%; transform:translateX(-50%);
+    display:flex; align-items:center; gap:12px; z-index:10;
+  }
+  #connectBtn {
+    padding:8px 20px; background:#1a4a8a; color:#7dd3fc;
+    border:1px solid #2563eb; border-radius:4px;
+    font-family:'Courier New',monospace; font-size:13px;
+    cursor:pointer; letter-spacing:1px; text-transform:uppercase;
+  }
+  #connectBtn:hover { background:#1e5fa8; }
+  #connectBtn.connected { background:#14532d; border-color:#16a34a; color:#86efac; }
+  #status { font-size:12px; color:#666; letter-spacing:1px; }
+
+  .overlay {
+    display:none; position:absolute; inset:0;
+    background:rgba(0,0,0,0.88);
+    flex-direction:column; align-items:center; justify-content:center; z-index:20;
+  }
+  .overlay.show { display:flex; }
+
+  #crashTitle { font-size:72px; font-weight:900; color:#ef4444; letter-spacing:6px; animation:shk 0.35s infinite; }
+  #crashSub   { font-size:16px; color:#666; margin:14px 0 36px; letter-spacing:3px; }
+  .restartBtn {
+    padding:14px 48px; background:transparent; font-family:'Courier New',monospace;
+    font-size:15px; letter-spacing:4px; cursor:pointer; transition:all 0.2s;
+  }
+  #crashRestart { border:2px solid #ef4444; color:#ef4444; }
+  #crashRestart:hover { background:#ef4444; color:#000; }
+
+  #winTitle { font-size:60px; font-weight:900; color:#22c55e; letter-spacing:6px; margin-bottom:12px; }
+  #winSub   { font-size:16px; color:#888; margin-bottom:8px; letter-spacing:3px; }
+  #ringsScore { font-size:22px; color:#fbbf24; margin-bottom:32px; letter-spacing:2px; }
+  #winRestart { border:2px solid #22c55e; color:#22c55e; }
+  #winRestart:hover { background:#22c55e; color:#000; }
+
+  #hud {
+    position:absolute; bottom:18px; left:50%; transform:translateX(-50%);
+    font-size:12px; color:#7dd3fc; letter-spacing:2px;
+    background:rgba(0,0,0,0.45); padding:6px 18px; border-radius:4px;
+    border:1px solid rgba(100,180,255,0.15); pointer-events:none; white-space:nowrap;
+  }
+  #layerBadge {
+    position:absolute; top:60px; right:20px;
+    font-size:13px; color:#fff; letter-spacing:2px;
+    background:rgba(0,0,0,0.4); padding:6px 14px; border-radius:4px;
+    border:1px solid rgba(255,255,255,0.1); pointer-events:none; text-transform:uppercase;
+  }
+  #ringCounter {
+    position:absolute; top:60px; left:20px;
+    font-size:14px; color:#fbbf24; letter-spacing:2px;
+    background:rgba(0,0,0,0.4); padding:6px 14px; border-radius:4px;
+    border:1px solid rgba(251,191,36,0.3); pointer-events:none;
+  }
+  #startScreen {
+    position:absolute; inset:0;
+    background:rgba(0,0,10,0.93);
+    flex-direction:column; align-items:center; justify-content:center; z-index:30;
+    display:flex;
+  }
+  #startTitle {
+    font-size:64px; font-weight:900; color:#7dd3fc; letter-spacing:8px;
+    text-transform:uppercase; margin-bottom:8px;
+  }
+  #startSub {
+    font-size:14px; color:#555; letter-spacing:4px; margin-bottom:48px;
+  }
+  #startInstructions {
+    font-size:13px; color:#888; letter-spacing:2px; margin-bottom:48px;
+    text-align:center; line-height:2.2;
+  }
+  #startInstructions span { color:#fbbf24; }
+  #playBtn {
+    padding:16px 64px; background:transparent;
+    border:2px solid #7dd3fc; color:#7dd3fc;
+    font-family:'Courier New',monospace; font-size:18px;
+    letter-spacing:6px; cursor:pointer; transition:all 0.2s;
+    text-transform:uppercase;
+  }
+  #playBtn:hover { background:#7dd3fc; color:#000; }
+  #startConnectBtn {
+    padding:10px 28px; background:transparent;
+    border:1px solid #2563eb; color:#7dd3fc;
+    font-family:'Courier New',monospace; font-size:13px;
+    letter-spacing:1px; cursor:pointer; transition:all 0.2s;
+    text-transform:uppercase; border-radius:4px; margin-top:16px;
+  }
+  #startConnectBtn:hover { background:#1a4a8a; }
+  #startConnectBtn.connected { border-color:#16a34a; color:#86efac; background:#14532d; }
+  #startConnectStatus { font-size:11px; color:#555; letter-spacing:1px; margin-top:8px; }
+  @keyframes shk {
+    0%,100% { transform:translateX(0); }
+    25% { transform:translateX(-7px) rotate(-1deg); }
+    75% { transform:translateX(7px) rotate(1deg); }
+  }
+</style>
+</head>
+<body>
+<div id="ui">
+  <button id="connectBtn">Connect Arduino</button>
+  <span id="status">not connected</span>
+</div>
+<canvas id="c"></canvas>
+
+<div id="startScreen">
+  <div id="startTitle">PLANE SIM</div>
+  <div id="startSub">arduino airfoil flight simulator</div>
+  <div id="startInstructions">
+    <span>POT UP</span> — nose up &nbsp;|&nbsp; <span>POT DOWN</span> — nose down<br>
+    fly through <span>gold rings</span> to score<br>
+    stay airborne for <span>10 seconds</span> then land on the runway<br>
+    no arduino? use <span>arrow keys UP / DOWN</span>
+  </div>
+  <button id="playBtn">[ TAKE OFF ]</button>
+  <button id="startConnectBtn">Connect Arduino</button>
+  <div id="startConnectStatus">not connected</div>
+</div>
+
+<div id="crashScreen" class="overlay">
+  <div id="crashTitle">CRASHED</div>
+  <div id="crashSub">FLIGHT TIME: <span id="flightTime">0s</span></div>
+  <button id="crashRestart" class="restartBtn">[ RESTART ]</button>
+</div>
+
+<div id="winScreen" class="overlay">
+  <div id="winTitle">LANDED!</div>
+  <div id="winSub">FLIGHT TIME: <span id="winTime">0s</span> &nbsp;|&nbsp; MISSION COMPLETE</div>
+  <div id="ringsScore">rings: 0 / 0</div>
+  <button id="winRestart" class="restartBtn">[ FLY AGAIN ]</button>
+</div>
+
+<div id="hud">
+  alt: <span id="altD">0</span> ft &nbsp;|&nbsp;
+  spd: <span id="spdD">0</span> &nbsp;|&nbsp;
+  L/D: <span id="ldD">0</span> &nbsp;|&nbsp;
+  time: <span id="timeD">0</span>s &nbsp;|&nbsp;
+  <span id="missionHint" style="color:#fbbf24">fly 10s then land on runway</span>
+</div>
+<div id="layerBadge">City</div>
+<div id="ringCounter">rings: <span id="ringHit">0</span> / <span id="ringTotal">0</span></div>
+
+<script>
+const canvas = document.getElementById('c');
+const ctx = canvas.getContext('2d');
+let W, H;
+function resize() { W = canvas.width = window.innerWidth; H = canvas.height = window.innerHeight; }
+resize();
+window.addEventListener('resize', resize);
+
+function lerp(a,b,t){ return a+(b-a)*t; }
+function rand(a,b){ return a+Math.random()*(b-a); }
+function clamp(v,a,b){ return Math.max(a,Math.min(b,v)); }
+
+// ── STATE ──
+let angle=90, crashed=false, rolling=false, missionComplete=false, gameStarted=false;
+let startTime=Date.now(), crashFlash=0, scrollX=0;
+let worldAlt=500, planeVY=0, planeVX=3, currentPitch=0;
+let debris=[], explosionP=[];
+let supermanActive=false, supermanX=-300, supermanDir=1, supermanTimer=500;
+let birds=[], clouds=[], buildings=[], stars=[], rings=[];
+let ringsHit=0;
+let arduinoConnected=false;
+
+const keys={};
+window.addEventListener('keydown',e=>{keys[e.key]=true;});
+window.addEventListener('keyup',  e=>{keys[e.key]=false;});
+
+// ── RINGS ──
+// Rings are placed in world coords: worldX (relative to scrollX), worldAlt
+// Plane is always at screenX = W*0.38, so ring screen X = ring.worldX - scrollX + W*0.38
+function initRings() {
+  rings=[];
+  // Easier altitudes — all reachable without extreme pitch, spread further apart
+  const altitudes = [350, 500, 400, 600, 450, 550, 380, 500, 420, 580, 350, 480];
+  for (let i=0; i<altitudes.length; i++) {
+    rings.push({
+      worldX: (i+4)*1100 + rand(-60,60),
+      worldAlt: altitudes[i],
+      radius: 110,   // bigger = easier to fly through
+      hit: false,
+      flash: 0
+    });
+  }
+  document.getElementById('ringTotal').textContent = rings.length;
+  document.getElementById('ringsScore').textContent = `rings: 0 / ${rings.length}`;
+}
+
+// ── INIT SCENE ──
+function initClouds() {
+  clouds=[];
+  for(let i=0;i<14;i++) clouds.push({
+    worldY:rand(600,1500),x:rand(0,W*4),
+    speed:rand(0.15,0.5),scale:rand(0.6,1.4),opacity:rand(0.3,0.6),thick:false
+  });
+  for(let i=0;i<20;i++) clouds.push({
+    worldY:rand(1400,3000),x:rand(0,W*5),
+    speed:rand(0.1,0.35),scale:rand(1.2,2.5),opacity:rand(0.55,0.85),thick:true
+  });
+}
+
+function initBuildings() {
+  buildings=[];
+  const SPACING=110, COUNT=Math.ceil(W/SPACING)+16;
+  const cols=['#0d1b2a','#1a1a2e','#0f2744','#1b2838','#0a1628','#162032'];
+  const wins=['#ffd700','#fff8e0','#87ceeb','#ff9900','#ffffff','#aaeeff'];
+  for(let i=0;i<COUNT*2;i++){
+    const w=rand(45,110),h=rand(55,280);
+    buildings.push({
+      baseX:i*SPACING+rand(0,50),w,h,
+      color:cols[0|rand(0,cols.length)],wc:wins[0|rand(0,wins.length)],
+      wins:Array.from({length:(0|h/20)*(0|w/18)},()=>Math.random()>0.38),
+      ant:Math.random()>0.55,layer:Math.random()>0.45?1:0
+    });
+  }
+}
+
+function initBirds() {
+  birds=Array.from({length:18},()=>({
+    x:rand(0,W*4),worldY:rand(300,2500),
+    speed:rand(1.2,3.0),flap:rand(0,Math.PI*2),
+    flapSpd:rand(0.08,0.18),s:rand(0.35,0.85)
+  }));
+}
+
+function initStars() {
+  stars=Array.from({length:280},()=>({
+    x:rand(0,W),y:rand(0,H),
+    size:rand(0.5,2.5),twinkle:rand(0,Math.PI*2)
+  }));
+}
+
+function resetGame() {
+  worldAlt=500; planeVY=0; planeVX=3; currentPitch=0;
+  debris=[]; explosionP=[]; crashFlash=0;
+  crashed=false; rolling=false; missionComplete=false;
+  scrollX=0; startTime=Date.now(); ringsHit=0;
+  supermanActive=false; supermanTimer=0|rand(400,900); angle=90;
+  document.getElementById('crashScreen').classList.remove('show');
+  document.getElementById('winScreen').classList.remove('show');
+  document.getElementById('missionHint').style.color='#fbbf24';
+  document.getElementById('missionHint').textContent='fly 30s then land gently';
+  document.getElementById('crashTitle').textContent='CRASHED';
+  document.getElementById('ringHit').textContent='0';
+  initClouds(); initBuildings(); initBirds(); initStars(); initRings();
+}
+
+// ── ALT LAYERS ──
+function altFrac(alt)  { return clamp(alt/8000,0,1); }
+function cityFrac(alt) { return clamp(1-(alt/2000),0,1); }
+function spaceFrac(alt){ return clamp((alt-5000)/2000,0,1); }
+
+// ── DRAW SKY ──
+function drawSky(alt) {
+  const sf=spaceFrac(alt);
+  const r1=0|lerp(lerp(20,5,altFrac(alt)),0,sf);
+  const g1=0|lerp(lerp(80,8,altFrac(alt)),0,sf);
+  const b1=0|lerp(lerp(180,30,altFrac(alt)),0,sf);
+  const r2=0|lerp(lerp(130,15,altFrac(alt)),0,sf);
+  const g2=0|lerp(lerp(190,30,altFrac(alt)),0,sf);
+  const b2=0|lerp(lerp(235,60,altFrac(alt)),0,sf);
+  const g=ctx.createLinearGradient(0,0,0,H);
+  g.addColorStop(0,`rgb(${r1},${g1},${b1})`);
+  g.addColorStop(1,`rgb(${r2},${g2},${b2})`);
+  ctx.fillStyle=g; ctx.fillRect(0,0,W,H);
+}
+
+function drawStars(alt) {
+  const sf=clamp((alt-4000)/2000,0,1); if(sf<=0) return;
+  for(const s of stars){
+    s.twinkle+=0.03;
+    ctx.save(); ctx.globalAlpha=sf*(0.6+0.4*Math.sin(s.twinkle))*0.9; ctx.fillStyle='#fff';
+    ctx.beginPath(); ctx.arc(s.x,s.y,s.size,0,Math.PI*2); ctx.fill(); ctx.restore();
+  }
+}
+
+function drawMoon(alt) {
+  const sf=clamp((alt-6000)/2000,0,1); if(sf<=0) return;
+  ctx.save(); ctx.globalAlpha=sf;
+  ctx.fillStyle='#e8e8cc'; ctx.beginPath(); ctx.arc(W*0.78,H*0.18,55,0,Math.PI*2); ctx.fill();
+  ctx.fillStyle='#c8c8aa';
+  ctx.beginPath(); ctx.arc(W*0.78+14,H*0.18-10,12,0,Math.PI*2); ctx.fill();
+  ctx.beginPath(); ctx.arc(W*0.78-18,H*0.18+16,8,0,Math.PI*2); ctx.fill();
+  ctx.restore();
+}
+
+function drawCloud(c,alt) {
+  const screenY=H*0.5-(c.worldY-alt);
+  if(screenY<-200||screenY>H+200) return;
+  const wx=c.x-scrollX*c.speed*0.25;
+  const x=((wx%(W+800))+W+800)%(W+800)-400;
+  const s=c.scale;
+  ctx.save(); ctx.globalAlpha=c.opacity; ctx.fillStyle='#fff';
+  const p=(cx,cy,r)=>{ctx.beginPath();ctx.arc(cx,cy,r,0,Math.PI*2);ctx.fill();};
+  if(c.thick){
+    p(x,screenY,50*s);p(x+55*s,screenY+8*s,38*s);p(x-52*s,screenY+12*s,33*s);
+    p(x+20*s,screenY-28*s,36*s);p(x-18*s,screenY-18*s,28*s);
+  } else {
+    p(x,screenY,35*s);p(x+36*s,screenY+7*s,25*s);p(x-34*s,screenY+9*s,21*s);
+  }
+  ctx.restore();
+}
+
+// Runway starts at scrollX=5400 (~30s at 3px/frame * 60fps)
+const RUNWAY_START = 5400;
+const RUNWAY_END   = 12000;
+
+// ── DRAW GROUND + RUNWAY ──
+function drawGround(alt) {
+  const groundY=H*0.5+alt;
+  if(groundY>H+60) return;
+
+  // Grass base
+  ctx.fillStyle='#182e08'; ctx.fillRect(0,groundY-36,W,H-groundY+120);
+  ctx.fillStyle='#243f10'; ctx.fillRect(0,groundY-36,W,10);
+
+  // Runway
+  const rx1 = RUNWAY_START - scrollX + W*0.38;
+  const rx2 = RUNWAY_END   - scrollX + W*0.38;
+  const clampX1=Math.max(-10,rx1), clampX2=Math.min(W+10,rx2);
+
+  if(clampX2>clampX1){
+    const ry=groundY-40, rh=40;
+    ctx.fillStyle='#2c2c2c'; ctx.fillRect(clampX1,ry,clampX2-clampX1,rh);
+    ctx.fillStyle='#e0e0e0';
+    ctx.fillRect(clampX1,ry,clampX2-clampX1,3);
+    ctx.fillRect(clampX1,ry+rh-3,clampX2-clampX1,3);
+    const dw=52,gap=38,tot=dw+gap, off=scrollX%tot;
+    ctx.fillStyle='#f0f0f0';
+    for(let x=clampX1-tot+(off%tot); x<clampX2+tot; x+=tot){
+      const sx=Math.max(x,clampX1), ex=Math.min(x+dw,clampX2);
+      if(ex>sx) ctx.fillRect(sx,ry+rh/2-2,ex-sx,4);
+    }
+    if(rx1>-10&&rx1<W+80){
+      ctx.fillStyle='#fff';
+      for(let i=0;i<6;i++) ctx.fillRect(rx1+6,ry+4+i*6,22,3);
+    }
+    const ls=200, lo=scrollX%ls;
+    for(let x=clampX1-(lo%ls); x<clampX2; x+=ls){
+      if(x<clampX1||x>clampX2) continue;
+      ctx.fillStyle='#ffd700';
+      ctx.beginPath(); ctx.arc(x,ry+2,4,0,Math.PI*2); ctx.fill();
+      ctx.beginPath(); ctx.arc(x,ry+rh-2,4,0,Math.PI*2); ctx.fill();
+    }
+    if(rx1>50&&rx1<W-120){
+      ctx.save(); ctx.globalAlpha=0.75; ctx.fillStyle='#fff';
+      ctx.font='bold 13px Courier New'; ctx.textAlign='left';
+      ctx.fillText('▶ RUNWAY — LAND HERE', rx1+10, ry-8);
+      ctx.restore();
+    }
+  }
+
+  // Off-screen runway distance indicator
+  if(rx1>W+10){
+    const dist=Math.round(rx1-W*0.38);
+    ctx.save();
+    ctx.globalAlpha=0.6+0.35*Math.sin(Date.now()*0.004);
+    ctx.fillStyle='#ffd700';
+    ctx.font='bold 13px Courier New';
+    ctx.textAlign='right';
+    ctx.fillText(`runway ▶  ${Math.round(dist/50)*50}m`, W-20, groundY-46);
+    ctx.restore();
+  }
+}
+
+// ── DRAW BUILDINGS ──
+function drawBuildings(alt) {
+  const groundY=H*0.5+alt;
+  if(groundY>H+300) return;
+  const SPACING=110, TOTAL=SPACING*buildings.length;
+  const ca=cityFrac(alt); if(ca<=0) return;
+  for(let layer=0;layer<=1;layer++){
+    for(const b of buildings){
+      if(b.layer!==layer) continue;
+      const par=layer===0?0.12:0.32;
+      let bx=b.baseX-scrollX*par;
+      bx=((bx%TOTAL)+TOTAL)%TOTAL;
+      for(const px of [bx,bx-TOTAL]){
+        if(px+b.w<-20||px>W+20) continue;
+        const by=groundY-b.h-40;
+        const alpha=(layer===0?0.45:0.9)*ca;
+        ctx.save(); ctx.globalAlpha=alpha;
+        ctx.fillStyle=b.color; ctx.fillRect(px,by,b.w,b.h);
+        const wC=0|b.w/18,wR=0|b.h/20;
+        ctx.globalAlpha=alpha*0.95;
+        for(let r=0;r<wR;r++) for(let c=0;c<wC;c++){
+          if(b.wins[r*wC+c]){ctx.fillStyle=b.wc;ctx.fillRect(px+5+c*18,by+6+r*20,8,10);}
+        }
+        if(b.ant){
+          ctx.globalAlpha=alpha; ctx.strokeStyle='#555'; ctx.lineWidth=2;
+          ctx.beginPath();ctx.moveTo(px+b.w/2,by);ctx.lineTo(px+b.w/2,by-28);ctx.stroke();
+          ctx.fillStyle='#ef4444'; ctx.beginPath();ctx.arc(px+b.w/2,by-30,3,0,Math.PI*2);ctx.fill();
+        }
+        ctx.restore();
+      }
+    }
+  }
+}
+
+// ── DRAW RINGS (oval facing plane — tall oval, narrow width) ──
+function drawRings(alt) {
+  const planeSX=W*0.38;
+  for(const ring of rings){
+    if(ring.hit) continue;
+    const screenX = ring.worldX - scrollX + planeSX;
+    const screenY = H*0.5 - (ring.worldAlt - alt);
+    if(screenX < -ring.radius-40 || screenX > W+ring.radius+40) continue;
+    if(screenY < -ring.radius-40 || screenY > H+ring.radius+40) continue;
+
+    ring.flash = Math.max(0, ring.flash-0.05);
+    const glow = ring.flash;
+
+    ctx.save();
+    // Oval: rx = narrow (depth illusion), ry = tall
+    const rx = ring.radius * 0.22;  // narrow X = looks like it faces you
+    const ry = ring.radius;          // full height
+
+    if(glow>0){
+      ctx.globalAlpha=glow*0.35;
+      ctx.strokeStyle='#fffbe0';
+      ctx.lineWidth=20;
+      ctx.beginPath(); ctx.ellipse(screenX,screenY,rx+4,ry+4,0,0,Math.PI*2); ctx.stroke();
+    }
+
+    ctx.globalAlpha=1;
+    // Gold gradient stroke
+    const rg=ctx.createLinearGradient(screenX,screenY-ry,screenX,screenY+ry);
+    rg.addColorStop(0,'#ffd700');
+    rg.addColorStop(0.4,'#ff9800');
+    rg.addColorStop(1,'#ffd700');
+    ctx.strokeStyle=rg;
+    ctx.lineWidth=9;
+    ctx.beginPath(); ctx.ellipse(screenX,screenY,rx,ry,0,0,Math.PI*2); ctx.stroke();
+
+    // Inner shine on left edge
+    ctx.strokeStyle='rgba(255,255,200,0.5)';
+    ctx.lineWidth=2;
+    ctx.beginPath(); ctx.ellipse(screenX,screenY,rx-3,ry-3,0,0,Math.PI*2); ctx.stroke();
+
+    // Shadow on right side (depth)
+    ctx.strokeStyle='rgba(120,60,0,0.35)';
+    ctx.lineWidth=3;
+    ctx.beginPath(); ctx.ellipse(screenX+rx*0.3,screenY,rx*0.3,ry*0.85,0,0,Math.PI*2); ctx.stroke();
+
+    ctx.restore();
+  }
+}
+
+// ── RING ARROW INDICATOR ──
+// Finds next unhit ring ahead and draws arrow if off-screen
+function drawRingArrow(alt) {
+  const planeSX=W*0.38, planeSY=H*0.5;
+  // Find nearest unhit ring ahead (worldX > scrollX)
+  let nearest=null, nearestDist=Infinity;
+  for(const ring of rings){
+    if(ring.hit) continue;
+    const worldDist = ring.worldX - scrollX;
+    if(worldDist < -200) continue; // already behind
+    if(worldDist < nearestDist){ nearestDist=worldDist; nearest=ring; }
+  }
+  if(!nearest) return;
+
+  const screenX = nearest.worldX - scrollX + planeSX;
+  const screenY = H*0.5 - (nearest.worldAlt - alt);
+
+  // Only draw arrow if ring is off screen
+  const pad=60;
+  const onScreen = screenX>pad && screenX<W-pad && screenY>pad && screenY<H-pad;
+  if(onScreen) return;
+
+  // Clamp to edge and draw arrow
+  const dx=screenX-planeSX, dy=screenY-planeSY;
+  const angle2=Math.atan2(dy,dx);
+  const edgePad=48;
+  const ex=clamp(screenX, edgePad, W-edgePad);
+  const ey=clamp(screenY, edgePad, H-edgePad);
+  // If clamped, recalc edge intersection
+  const margin=50;
+  let ax=planeSX+Math.cos(angle2)*(W/2-margin);
+  let ay=planeSY+Math.sin(angle2)*(H/2-margin);
+  ax=clamp(ax,margin,W-margin);
+  ay=clamp(ay,margin,H-margin);
+
+  const dist=Math.round(Math.sqrt(dx*dx+dy*dy));
+
+  ctx.save();
+  ctx.translate(ax,ay);
+  ctx.rotate(angle2);
+
+  // Pulsing opacity
+  const pulse=0.65+0.35*Math.sin(Date.now()*0.006);
+  ctx.globalAlpha=pulse;
+
+  // Arrow body
+  ctx.fillStyle='#ffd700';
+  ctx.strokeStyle='rgba(0,0,0,0.4)';
+  ctx.lineWidth=1;
+  // Arrow shape
+  ctx.beginPath();
+  ctx.moveTo(22,0);
+  ctx.lineTo(6,-10);
+  ctx.lineTo(6,-4);
+  ctx.lineTo(-14,-4);
+  ctx.lineTo(-14,4);
+  ctx.lineTo(6,4);
+  ctx.lineTo(6,10);
+  ctx.closePath();
+  ctx.fill(); ctx.stroke();
+
+  // Distance label
+  ctx.rotate(-angle2);
+  ctx.globalAlpha=pulse*0.9;
+  ctx.fillStyle='#ffd700';
+  ctx.font='bold 11px Courier New';
+  ctx.textAlign='center';
+  ctx.fillText(dist>1000?Math.round(dist/100)*100+'m':dist+'m', 0, 26);
+
+  ctx.restore();
+}
+
+// ── CHECK RING COLLISIONS ──
+// Use plane bounding box: nose at planeSX, tail ~220px left, height ~±55px
+function checkRings(alt) {
+  const planeSX=W*0.38, planeSY=H*0.5;
+  // Plane bounding box in screen coords
+  const planeLeft  = planeSX - 220;
+  const planeRight = planeSX + 10;
+  const planeTop   = planeSY - 55;
+  const planeBot   = planeSY + 55;
+
+  for(const ring of rings){
+    if(ring.hit) continue;
+    const screenX=ring.worldX-scrollX+planeSX;
+    const screenY=H*0.5-(ring.worldAlt-alt);
+    // Ring is an oval: rx (narrow) x ry (tall)
+    const rx = ring.radius * 0.22;
+    const ry = ring.radius;
+    // Check if any corner of plane box is inside the oval, or ring centre near plane
+    // Simplified: check if ring screen position overlaps plane box AND plane centre near ring
+    const nearX = clamp(planeSX, screenX-rx*3, screenX+rx*3);
+    const nearY = clamp(planeSY, screenY-ry, screenY+ry);
+    const dx = planeSX - screenX, dy = planeSY - screenY;
+    // Normalised distance using oval axes (generous — use ry for both for easy mode)
+    const normDist = Math.sqrt((dx/(ry*1.2))*(dx/(ry*1.2)) + (dy/ry)*(dy/ry));
+    if(normDist < 1.0){
+      ring.hit=true; ring.flash=1.5; ringsHit++;
+      document.getElementById('ringHit').textContent=ringsHit;
+    }
+  }
+}
+
+function drawBird(b,alt) {
+  const ba=clamp(1-(alt-4000)/3000,0,1); if(ba<=0) return;
+  const screenY=H*0.5-(b.worldY-alt);
+  if(screenY<-60||screenY>H+60) return;
+  const wx=b.x-scrollX*0.55;
+  const x=((wx%(W*4+900))+W*4+900)%(W*4+900)-150;
+  const flap=Math.sin(b.flap)*8*b.s;
+  ctx.save(); ctx.globalAlpha=ba*0.85;
+  ctx.strokeStyle='rgba(20,20,20,0.9)'; ctx.lineWidth=1.6*b.s; ctx.lineCap='round';
+  ctx.beginPath();ctx.moveTo(x,screenY);ctx.quadraticCurveTo(x-11*b.s,screenY-flap,x-20*b.s,screenY-flap*0.3);ctx.stroke();
+  ctx.beginPath();ctx.moveTo(x,screenY);ctx.quadraticCurveTo(x+11*b.s,screenY-flap,x+20*b.s,screenY-flap*0.3);ctx.stroke();
+  ctx.restore();
+}
+
+function drawSuperman(x,y,dir){
+  const s=1.25;
+  ctx.save(); ctx.translate(x,y); ctx.scale(dir,1);
+  ctx.fillStyle='#dc2626';
+  ctx.beginPath();ctx.moveTo(-8*s,-4*s);ctx.quadraticCurveTo(-28*s,10*s,-48*s,22*s);
+  ctx.quadraticCurveTo(-28*s,6*s,-8*s,10*s);ctx.closePath();ctx.fill();
+  ctx.fillStyle='#1d4ed8';ctx.beginPath();ctx.ellipse(0,0,17*s,9*s,0,0,Math.PI*2);ctx.fill();
+  ctx.fillStyle='#fbbf24';
+  ctx.beginPath();ctx.moveTo(1*s,-5*s);ctx.lineTo(8*s,-5*s);ctx.lineTo(8*s,5*s);ctx.lineTo(1*s,5*s);ctx.closePath();ctx.fill();
+  ctx.fillStyle='#dc2626';ctx.font=`bold ${9*s}px serif`;ctx.textAlign='center';ctx.fillText('S',4.5*s,3.5*s);
+  ctx.fillStyle='#fde68a';ctx.beginPath();ctx.arc(15*s,-4*s,7*s,0,Math.PI*2);ctx.fill();
+  ctx.fillStyle='#111';ctx.beginPath();ctx.arc(15*s,-8*s,5.5*s,Math.PI,0);ctx.fill();
+  ctx.fillStyle='#fde68a';ctx.beginPath();ctx.arc(27*s,-2*s,5*s,0,Math.PI*2);ctx.fill();
+  ctx.fillStyle='#1d4ed8';ctx.fillRect(-17*s,5*s,10*s,13*s);ctx.fillRect(-5*s,5*s,10*s,13*s);
+  ctx.fillStyle='#dc2626';ctx.fillRect(-19*s,14*s,12*s,5*s);ctx.fillRect(-7*s,14*s,12*s,5*s);
+  ctx.restore();
+}
+
+function drawPlane(px,py,pitch){
+  ctx.save(); ctx.translate(px,py); ctx.rotate(pitch*Math.PI/180);
+  const s=1.3;
+  ctx.fillStyle='#e8e8f0';
+  ctx.beginPath();ctx.ellipse(-85*s,0,85*s,17*s,0,0,Math.PI*2);ctx.fill();
+  ctx.strokeStyle='#aaa';ctx.lineWidth=0.5;ctx.stroke();
+  ctx.fillStyle='#d0d0e0';
+  ctx.beginPath();ctx.moveTo(0,0);ctx.quadraticCurveTo(8*s,-5*s,-5*s,-5*s);
+  ctx.quadraticCurveTo(-20*s,0,-5*s,5*s);ctx.quadraticCurveTo(8*s,5*s,0,0);ctx.closePath();ctx.fill();
+  ctx.fillStyle='#7dd3fc';
+  ctx.beginPath();ctx.ellipse(-22*s,-8*s,17*s,9*s,-0.3,0,Math.PI*2);ctx.fill();
+  ctx.strokeStyle='#93c5fd';ctx.lineWidth=1;ctx.stroke();
+  ctx.fillStyle='#c8c8d8';
+  ctx.beginPath();ctx.moveTo(-70*s,-14*s);ctx.lineTo(-110*s,-14*s);ctx.lineTo(-165*s,-68*s);ctx.lineTo(-145*s,-68*s);ctx.lineTo(-93*s,-14*s);ctx.closePath();ctx.fill();
+  ctx.strokeStyle='#aaa';ctx.lineWidth=0.5;ctx.stroke();
+  ctx.beginPath();ctx.moveTo(-70*s,14*s);ctx.lineTo(-110*s,14*s);ctx.lineTo(-165*s,68*s);ctx.lineTo(-145*s,68*s);ctx.lineTo(-93*s,14*s);ctx.closePath();ctx.fill();
+  ctx.strokeStyle='#aaa';ctx.stroke();
+  ctx.fillStyle='#b8b8c8';
+  ctx.beginPath();ctx.moveTo(-148*s,-14*s);ctx.lineTo(-168*s,-52*s);ctx.lineTo(-158*s,-52*s);ctx.lineTo(-138*s,-14*s);ctx.closePath();ctx.fill();
+  ctx.beginPath();ctx.moveTo(-143*s,-12*s);ctx.lineTo(-168*s,-12*s);ctx.lineTo(-178*s,-33*s);ctx.lineTo(-166*s,-33*s);ctx.lineTo(-143*s,-12*s);ctx.closePath();ctx.fill();
+  ctx.beginPath();ctx.moveTo(-143*s,12*s);ctx.lineTo(-168*s,12*s);ctx.lineTo(-178*s,33*s);ctx.lineTo(-166*s,33*s);ctx.lineTo(-143*s,12*s);ctx.closePath();ctx.fill();
+  ctx.fillStyle='#888898';ctx.beginPath();ctx.ellipse(-100*s,30*s,20*s,8*s,0,0,Math.PI*2);ctx.fill();
+  ctx.fillStyle='#222';ctx.beginPath();ctx.ellipse(-116*s,30*s,7*s,8*s,0,0,Math.PI*2);ctx.fill();
+  ctx.fillStyle='rgba(255,140,30,0.65)';ctx.beginPath();ctx.ellipse(-122*s,30*s,4*s,5*s,0,0,Math.PI*2);ctx.fill();
+  ctx.restore();
+}
+
+// ── CRASH ──
+function triggerCrash(msg) {
+  if(crashed) return;
+  crashed=true; crashFlash=22;
+  const px=W*0.38;
+  debris=Array.from({length:20},()=>({
+    x:px,y:H*0.5,vx:rand(-14,14),vy:rand(-14,2),
+    rot:rand(0,Math.PI*2),rotV:rand(-0.3,0.3),
+    size:rand(6,22),color:['#e8e8f0','#c8c8d8','#888','#ef4444','#7dd3fc'][0|rand(0,5)],life:1
+  }));
+  explosionP=Array.from({length:45},()=>({
+    x:px,y:H*0.5,vx:rand(-18,18),vy:rand(-18,18),
+    color:['#f59e0b','#ef4444','#fde68a','#fff','#f97316'][0|rand(0,5)],
+    size:rand(3,11),life:1
+  }));
+  document.getElementById('flightTime').textContent=Math.round((Date.now()-startTime)/1000)+'s';
+  document.getElementById('crashTitle').textContent=msg||'CRASHED';
+  setTimeout(()=>document.getElementById('crashScreen').classList.add('show'),900);
+}
+
+function triggerWin() {
+  const elapsed=Math.round((Date.now()-startTime)/1000);
+  document.getElementById('winTime').textContent=elapsed+'s';
+  document.getElementById('ringsScore').textContent=`rings: ${ringsHit} / ${rings.length}`;
+  document.getElementById('winScreen').classList.add('show');
+}
+
+function updateDebris(){
+  let any=false;
+  for(const d of debris){
+    d.x+=d.vx;d.y+=d.vy;d.vy+=0.45;d.rot+=d.rotV;d.life-=0.013;
+    if(d.life<=0) continue; any=true;
+    ctx.save();ctx.globalAlpha=d.life;ctx.translate(d.x,d.y);ctx.rotate(d.rot);
+    ctx.fillStyle=d.color;ctx.fillRect(-d.size/2,-d.size/2,d.size,d.size*0.4);ctx.restore();
+  }
+  for(const p of explosionP){
+    p.x+=p.vx;p.y+=p.vy;p.vy+=0.22;p.vx*=0.97;p.life-=0.022;
+    if(p.life<=0) continue;
+    ctx.save();ctx.globalAlpha=p.life;ctx.fillStyle=p.color;
+    ctx.beginPath();ctx.arc(p.x,p.y,p.size*p.life,0,Math.PI*2);ctx.fill();ctx.restore();
+  }
+  if(!any){debris=[];explosionP=[];}
+}
+
+function getLayerName(alt){
+  if(alt<500)  return 'City';
+  if(alt<1500) return 'Low clouds';
+  if(alt<3000) return 'Cloud layer';
+  if(alt<5000) return 'Stratosphere';
+  if(alt<7000) return 'Mesosphere';
+  return 'Space';
+}
+
+// ── MAIN LOOP ──
+function animate(){
+  requestAnimationFrame(animate);
+
+  // Draw idle background while on start screen
+  if(!gameStarted){
+    drawSky(500); drawGround(500); drawBuildings(500);
+    return;
+  }
+
+  if(crashFlash>0){
+    ctx.fillStyle=`rgba(255,190,40,${crashFlash/22*0.85})`;
+    ctx.fillRect(0,0,W,H); crashFlash--;
+    updateDebris(); return;
+  }
+
+  drawSky(worldAlt);
+  drawStars(worldAlt);
+  drawMoon(worldAlt);
+
+  if(!crashed){
+    // Input
+    if(!arduinoConnected){
+      if(keys['ArrowUp'])   angle=Math.max(0,  angle-0.6);
+      if(keys['ArrowDown']) angle=Math.min(180, angle+0.6);
+    }
+
+    if(!rolling){
+      // Normal flight physics
+      const targetPitch=(90-angle)*0.026;
+      currentPitch=lerp(currentPitch,targetPitch,0.05);
+      planeVY+=currentPitch*0.16;
+      planeVY*=0.96;
+      planeVY=clamp(planeVY,-18,18);
+      worldAlt-=planeVY;
+      worldAlt=Math.max(0,worldAlt);
+      scrollX+=planeVX;
+
+      checkRings(worldAlt);
+
+      // Ground contact — NEVER explode on landing, always roll
+      if(worldAlt<=12){
+        worldAlt=0;
+        rolling=true;
+        planeVY=0;
+        currentPitch=0;
+      }
+
+      // 10s mission check
+      const elapsed=Math.round((Date.now()-startTime)/1000);
+      if(elapsed>=10&&!missionComplete){
+        missionComplete=true;
+        document.getElementById('missionHint').style.color='#22c55e';
+        document.getElementById('missionHint').textContent='land on the runway!';
+      }
+
+    } else {
+      // ROLLING PHYSICS — very gradual friction stop
+      worldAlt=0;
+      planeVX*=0.991;  // very gentle friction — takes ~5-8 seconds to stop
+      currentPitch=lerp(currentPitch,0,0.06);
+      if(planeVX>0.05) scrollX+=planeVX;
+
+      // Stopped
+      if(planeVX<0.08){
+        planeVX=0;
+        const onRunway=(scrollX>=RUNWAY_START && scrollX<=RUNWAY_END+W);
+        if(!missionComplete){
+          triggerCrash('TOO EARLY');
+        } else if(!onRunway){
+          triggerCrash('OFF RUNWAY');
+        } else {
+          triggerWin();
+        }
+      }
+    }
+
+    // Draw scene
+    drawGround(worldAlt);
+    drawBuildings(worldAlt);
+
+    for(const c of clouds){
+      c.x-=c.speed; if(c.x<-500) c.x=W+500;
+      drawCloud(c,worldAlt);
+    }
+    for(const b of birds){
+      b.x-=b.speed+1; b.flap+=b.flapSpd;
+      if(b.x<-150) b.x=W*4+150;
+      drawBird(b,worldAlt);
+    }
+
+    // Superman at world alt 1500
+    const ssy=H*0.5-(1500-worldAlt);
+    if(ssy>-100&&ssy<H+100){
+      supermanTimer--;
+      if(supermanTimer<=0&&!supermanActive){
+        supermanActive=true; supermanDir=Math.random()>0.5?1:-1;
+        supermanX=supermanDir===1?-220:W+220;
+        supermanTimer=0|rand(500,1100);
+      }
+      if(supermanActive){
+        supermanX+=supermanDir*7;
+        drawSuperman(supermanX,ssy+Math.sin(Date.now()*0.002)*22,supermanDir);
+        if((supermanDir===1&&supermanX>W+350)||(supermanDir===-1&&supermanX<-350)) supermanActive=false;
+      }
+    }
+
+    // Draw rings behind plane
+    drawRings(worldAlt);
+    drawRingArrow(worldAlt);
+
+    // Draw plane
+    const travelTilt=rolling ? 0 : clamp(planeVY*1.8,-25,25);
+    drawPlane(W*0.38,H*0.5,travelTilt);
+
+    // Speed lines
+    if(!rolling&&Math.abs(currentPitch)>4){
+      ctx.save(); ctx.globalAlpha=Math.min(0.15,Math.abs(currentPitch)/12*0.2);
+      ctx.strokeStyle='#fff'; ctx.lineWidth=1;
+      for(let i=0;i<8;i++){
+        const lx=rand(0,W),ly=rand(0,H),len=rand(25,70);
+        ctx.beginPath();ctx.moveTo(lx,ly);ctx.lineTo(lx-len,ly+currentPitch*1.5);ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    // HUD
+    const altFt=Math.round(worldAlt*3.28);
+    const spd=rolling?Math.round(planeVX*10):Math.round(planeVX*10+Math.abs(planeVY)*5);
+    // Lift-to-drag ratio: lift = vertical component of flight, drag = induced drag from pitch
+    // At level flight (pitch=0) L/D is highest. More pitch = more induced drag.
+    const lift = Math.max(0, -planeVY + 0.5);  // upward velocity component
+    const drag = Math.max(0.1, Math.abs(currentPitch) * 0.8 + 0.4);
+    const ld = rolling ? 0 : Math.min(99, lift/drag).toFixed(1);
+    document.getElementById('altD').textContent=altFt;
+    document.getElementById('spdD').textContent=spd;
+    document.getElementById('ldD').textContent=ld;
+    document.getElementById('timeD').textContent=Math.round((Date.now()-startTime)/1000);
+    document.getElementById('layerBadge').textContent=rolling?'Rolling…':getLayerName(worldAlt);
+
+  } else {
+    updateDebris();
+  }
+}
+
+resetGame();
+animate();
+
+document.getElementById('playBtn').addEventListener('click',()=>{
+  gameStarted=true;
+  document.getElementById('startScreen').style.display='none';
+  startTime=Date.now();
+});
+
+// Start screen arduino button mirrors main button
+const startConnBtn=document.getElementById('startConnectBtn');
+const startConnStatus=document.getElementById('startConnectStatus');
+startConnBtn.addEventListener('click',async()=>{
+  if(arduinoConnected){
+    await disconnectSerial();
+    startConnBtn.classList.remove('connected');
+    startConnBtn.textContent='Connect Arduino';
+    startConnStatus.textContent='disconnected';
+  } else {
+    startConnStatus.textContent='connecting...';
+    await connectSerial();
+    if(arduinoConnected){
+      startConnBtn.classList.add('connected');
+      startConnBtn.textContent='Arduino Connected';
+      startConnStatus.textContent='receiving data';
+    } else {
+      startConnStatus.textContent='connection failed';
+    }
+  }
+});
+
+// Restart skips start screen
+function fullRestart(){
+  gameStarted=true;
+  document.getElementById('startScreen').style.display='none';
+  resetGame();
+}
+
+// ── SERIAL ──
+const btn=document.getElementById('connectBtn');
+const statusEl=document.getElementById('status');
+let port,reader,buf='';
+
+async function connectSerial(){
+  try{
+    port=await navigator.serial.requestPort();
+    await port.open({baudRate:9600});
+    btn.textContent='Disconnect'; btn.classList.add('connected');
+    statusEl.textContent='connected'; arduinoConnected=true;
+    const dec=new TextDecoderStream();
+    const closed=port.readable.pipeTo(dec.writable);
+    reader=dec.readable.getReader();
+    try{
+      while(true){
+        const{value,done}=await reader.read();
+        if(done) break;
+        buf+=value;
+        const lines=buf.split('\n'); buf=lines.pop();
+        for(const line of lines){
+          const v=parseInt(line.trim());
+          if(!isNaN(v)&&v>=0&&v<=180) angle=v;
+        }
+      }
+    }catch(e){}
+    finally{reader.releaseLock();}
+    await closed.catch(()=>{});
+    await port.close();
+  }catch(e){statusEl.textContent='error: '+e.message;}
+  port=null;reader=null;arduinoConnected=false;
+  btn.textContent='Connect Arduino'; btn.classList.remove('connected');
+  statusEl.textContent='disconnected';
+}
+
+async function disconnectSerial(){try{if(reader) await reader.cancel();}catch(e){}}
+
+btn.addEventListener('click',async()=>{
+  if(arduinoConnected) await disconnectSerial();
+  else await connectSerial();
+});
+
+document.getElementById('crashRestart').addEventListener('click',fullRestart);
+document.getElementById('winRestart').addEventListener('click',fullRestart);
+</script>
+</body>
+</html>
